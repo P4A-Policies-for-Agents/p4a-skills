@@ -1,6 +1,6 @@
 ---
 name: p4a-build-policy
-description: "Use when assembling a GitHub-hosted policy repository so the P4A (Policies 4 Agents) platform can accept it as a submission. Covers the two accepted layouts — the unified model (one root with Makefile, Cargo.toml, src/lib.rs) and the split model (a definition root with gcl.yaml + exchange.json + Makefile and a separate implementation root with Cargo.toml + Makefile + src/lib.rs) — the pdk dependency floor (version >= 1.8, including Cargo workspace inheritance via pdk = { workspace = true }), the public-repo requirement, subPath addressing for policies nested in a monorepo, optional files (definition/gcl.yaml, icon.png/icon.svg), the catalog metadata (name, description, category) a submission carries, and the split-model implementation Makefile build contract (table-form definition_asset_id, cargo-anypoint >= 1.8, GAV-fetch build flow) that the deploy pipeline requires. Explains the two-phase gate — the submit-time shape/PDK check vs the build pipeline that compiles and publishes. Do NOT use for writing the policy's Rust logic (see the omni-gateway-pdk-skills repo), for driving the MCP submit_policy tool (see p4a-mcp-usage), or for the pre-submit self-check (see p4a-verify-requirements)."
+description: "Use when assembling a GitHub-hosted policy repository so the P4A (Policies 4 Agents) platform can accept it as a submission. Covers the two accepted layouts — the unified model (one root with Makefile, Cargo.toml, src/lib.rs) and the split model (a definition root with gcl.yaml + exchange.json + Makefile and a separate implementation root with Cargo.toml + Makefile + src/lib.rs) — the pdk dependency floor (version >= 1.8, including Cargo workspace inheritance via pdk = { workspace = true }), the public-repo requirement, subPath addressing for policies nested in a monorepo, optional files (definition/gcl.yaml, icon.png/icon.svg), the catalog metadata (name, description, category) a submission carries, and the split-model implementation Makefile build contract (table-form definition_asset_id, cargo-anypoint >= 1.8, GAV-fetch build flow) that the deploy pipeline requires, and the no-secrets fresh-clone `make build` the automated tier1.build check runs after submit. Explains the two-phase gate — the submit-time shape/PDK check vs the build pipeline that compiles and publishes. Do NOT use for writing the policy's Rust logic (see the omni-gateway-pdk-skills repo), for driving the MCP submit_policy tool (see p4a-mcp-usage), or for the pre-submit self-check (see p4a-verify-requirements)."
 ---
 
 # P4A Build Policy
@@ -263,6 +263,29 @@ Makefile flow and metadata shape are exercised only on deploy. When migrating a
 policy out of a monorepo, port the Makefiles from a known-good split-model repo
 rather than trusting the ones that came with the source.
 
+## The repo must build on a fresh clone, with no secrets
+
+After a submission is accepted, P4A runs an automated check, `tier1.build`
+("Policy builds"), on every submit and resubmit: it clones the submitted commit
+and runs `make build` with **no secrets in the environment**. A failure is a
+blocker, and a submission can be sent back automatically for it.
+
+Lay the repo out so that holds:
+
+- `make build` runs from the folder holding the `Makefile` (the unified root, or
+  the implementation root for split) and needs no tokens, logins or private
+  registries. Keep publish and login steps out of the `build` target.
+- Commit every file the build reads — `Cargo.toml`, `Cargo.lock` if you rely on
+  it, the `definition/` files, anything `include_str!`'d. A file that exists only
+  on your machine fails the clone.
+- Keep each dependency fetchable anonymously (public crates or public git URLs).
+
+Check it before submitting: clone the repo into an empty folder, run
+`make build`, and fix what fails — see [[p4a-verify-requirements]]. The result
+appears on the policy page's checks card, at `GET /api/submissions/{id}/checks`,
+and through the MCP tool `get_submission_checks`. The failure guide is at
+<https://docs.p4a.ai/docs/guides/policy-checks#tier1-build>.
+
 ## Recommended: a how-to doc in the repo
 
 Write a consumer-facing how-to in the repo (e.g. `how-to.md`, or a `## Usage`
@@ -303,6 +326,7 @@ approved Policy Idea it delivers.
 Derived from the public P4A documentation:
 
 - <https://docs.p4a.ai/docs/guides/submitting-a-policy> — required files, unified vs split, `pdk` ≥ 1.8, workspace inheritance, public-repo requirement, categories.
+- <https://docs.p4a.ai/docs/guides/policy-checks> — the automated `tier1.build` check: `make build` on the submitted commit with no secrets, results, how to fix a failing build.
 - <https://docs.mulesoft.com/pdk/latest/> — the PDK / GCL `PolicyDefinition` schema: config property `description` and the `security:sensitive` characteristic.
 
-_Snapshot: 2026-07-03 (rev. split-model Makefile build-contract findings from a policy migration)._
+_Snapshot: 2026-12-12 (added the no-secrets fresh-clone build requirement; earlier: split-model Makefile build-contract findings from a policy migration)._

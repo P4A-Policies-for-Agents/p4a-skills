@@ -1,6 +1,6 @@
 ---
 name: p4a-verify-requirements
-description: "Use when self-checking a P4A (Policies 4 Agents) policy submission against the platform's requirements BEFORE calling submit_policy or the submit form, or when writing the submission description field, so the first attempt passes and reads as a real doc page instead of bouncing or shipping empty. Covers the submission metadata rules (name 2-120 chars, description 10-20000 chars, valid githubUrl — plus implementationGithubUrl for split projects, category from the 12 storable values, and the optional videoTutorialUrl / examplesUrl / iconUrl / iconDisabled / deliversIdeaId / projectType fields), how to write the description (it IS the catalog + Exchange doc page — a recipe: lead sentence, key caveat, config summary, worked example, positioning), the caveat that category is NOT enum-validated server-side (a quality convention, not a hard gate), the repo-shape + pdk>=1.8 checks it defers to p4a-build-policy, and a runnable pre-submit checklist plus a failed-submission diagnosis map. Run this as the last step before submitting. Do NOT use for assembling the repo layout in the first place (see p4a-build-policy), for driving the submit_policy tool (see p4a-mcp-usage), or for writing policy Rust code (see the omni-gateway-pdk-skills repo)."
+description: "Use when self-checking a P4A (Policies 4 Agents) policy submission against the platform's requirements BEFORE calling submit_policy or the submit form, or when writing the submission description field, so the first attempt passes and reads as a real doc page instead of bouncing or shipping empty. Covers the submission metadata rules (name 2-120 chars, description 10-20000 chars, valid githubUrl — plus implementationGithubUrl for split projects, category from the 12 storable values, and the optional videoTutorialUrl / examplesUrl / iconUrl / iconDisabled / deliversIdeaId / projectType fields), how to write the description (it IS the catalog + Exchange doc page — a recipe: lead sentence, key caveat, config summary, worked example, positioning), the caveat that category is NOT enum-validated server-side (a quality convention, not a hard gate), the repo-shape + pdk>=1.8 checks it defers to p4a-build-policy, and the automated build check that runs after submit (tier1.build, automatic send-back), a runnable pre-submit checklist plus a failed-submission diagnosis map. Run this as the last step before submitting. Do NOT use for assembling the repo layout in the first place (see p4a-build-policy), for driving the submit_policy tool (see p4a-mcp-usage), or for writing policy Rust code (see the omni-gateway-pdk-skills repo)."
 ---
 
 # P4A Verify Requirements
@@ -110,6 +110,29 @@ in [[p4a-build-policy]]. Confirm before submitting:
 - [ ] `Cargo.toml` declares `pdk` resolving to **≥ 1.8.0** (inline or workspace
       inheritance).
 
+## Automated checks run after you submit
+
+Past the submit-time gate, P4A runs **automated checks** on the submitted commit
+each time you submit or resubmit. Today there is one, `tier1.build` ("Policy
+builds"): it runs `make build` on a fresh clone of that commit with **no
+secrets available**. It passes only if the build succeeds.
+
+- A **failing** `tier1.build` is a blocker. An admin can set blockers to send the
+  submission back automatically; the send-back names the check and links its
+  issue.
+- A build that needs a token, a private dependency, a file you didn't commit, or
+  a tool the clone lacks passes on your machine and fails here.
+- Read the result after submitting: the checks card on the policy page,
+  `GET /api/submissions/{id}/checks`, or the MCP tool `get_submission_checks`
+  (submitter only).
+- Statuses: Pass, Fail, Warning, Could not run, Skipped. **Could not run** means
+  the check itself errored, not that your policy is broken. Resubmit.
+
+Reproduce it before you submit: `git clone` the repo into an empty folder, run
+`make build` in the folder holding the `Makefile` with no credentials in the
+environment, and fix anything that fails. How to fix each failure is on
+<https://docs.p4a.ai/docs/guides/policy-checks#tier1-build>.
+
 ## Pre-submit checklist
 
 Run top to bottom; every box must be checked before submitting.
@@ -124,6 +147,8 @@ Run top to bottom; every box must be checked before submitting.
 - [ ] Optional URLs (`videoTutorialUrl`, `examplesUrl`, `iconUrl`) are valid URLs or omitted.
 - [ ] `deliversIdeaId`, if set, points at an **approved** idea.
 - [ ] Repo-shape + `pdk ≥ 1.8` checks above pass (per [[p4a-build-policy]]).
+- [ ] `make build` succeeds on a fresh clone with no secrets set (the
+      `tier1.build` automated check).
 
 ## Diagnosing a failed submission
 
@@ -134,6 +159,7 @@ Run top to bottom; every box must be checked before submitting.
 | "Cannot parse pdk version" / version-too-low | `pdk` declaration missing, unparseable, or below 1.8.0; workspace inheritance not resolving (see [[p4a-build-policy]] caveat). |
 | Field length / URL validation error | `name`, `description`, or a URL field is out of range or malformed. |
 | Idea-not-approved error | `deliversIdeaId` references an idea that isn't in the approved state. |
+| Accepted, then sent back naming `tier1.build` (or a Fail on the checks card) | `make build` fails on a fresh clone with no secrets — see [Automated checks](#automated-checks-run-after-you-submit). |
 
 A bad or missing `category` will **not** appear here — it's accepted silently
 (see the caveat above), so it can't be diagnosed as a rejection; fix it for
@@ -144,5 +170,6 @@ quality regardless.
 Derived from the public P4A documentation:
 
 - <https://docs.p4a.ai/docs/guides/submitting-a-policy> — submission requirements, required files, `pdk` ≥ 1.8, public-repo rule, categories.
+- <https://docs.p4a.ai/docs/guides/policy-checks> — automated checks after submit, the `tier1.build` check, result statuses, how to fix a failing build.
 
-_Snapshot: 2026-08-02 (added description-writing recipe)._
+_Snapshot: 2026-12-12 (added automated-checks section; earlier: description-writing recipe)._
