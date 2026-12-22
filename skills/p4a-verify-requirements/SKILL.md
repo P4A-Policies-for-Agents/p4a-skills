@@ -149,6 +149,12 @@ Run top to bottom; every box must be checked before submitting.
 - [ ] Repo-shape + `pdk ≥ 1.8` checks above pass (per [[p4a-build-policy]]).
 - [ ] `make build` succeeds on a fresh clone with no secrets set (the
       `tier1.build` automated check).
+- [ ] No submission already covers this repository (see
+      "Submit and resubmit a policy" in [[p4a-mcp-usage]]). `submit_policy`
+      always creates a new entry, so if the policy is in `needs_improvement`,
+      revise that submission instead of submitting again, and if it is in
+      `submitted`, `under_review`, or `published`, ask the human before doing
+      anything.
 
 ## Diagnosing a failed submission
 
@@ -172,4 +178,4 @@ Derived from the public P4A documentation:
 - <https://docs.p4a.ai/docs/guides/submitting-a-policy> — submission requirements, required files, `pdk` ≥ 1.8, public-repo rule, categories.
 - <https://docs.p4a.ai/docs/guides/policy-checks> — automated checks after submit, the `tier1.build` check, result statuses, how to fix a failing build.
 
-_Snapshot: 2026-12-12 (added automated-checks section; earlier: description-writing recipe)._
+_Snapshot: 2026-12-22 (added duplicate-submission check to the pre-submit checklist; earlier: automated-checks section, description-writing recipe)._

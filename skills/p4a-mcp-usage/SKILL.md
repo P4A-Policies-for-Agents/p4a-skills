@@ -1,6 +1,6 @@
 ---
 name: p4a-mcp-usage
-description: Use when driving the P4A (Policies 4 Agents) MCP server's tools from an agent — discovering, deploying, and managing policies, connections, workspaces, and ideas. Covers which api:read / api:write scope gates which tools, how to chain the read tools into a deploy, defaulting deployments to the personal workspace, and what to gate for human approval — confirming inputs before any submit/deploy, and the destructive-tool confirmation flow (deploy_policy, delete_deployment, delete_failed_deployments, delete_connection, remove_workspace_member) including the confirm:true bypass and the no-elicitation fallthrough. Assumes the server is already connected and authenticated — MCP server / client configuration is out of scope (see the P4A docs). Do NOT use for writing PDK/Rust policy code (see the omni-gateway-pdk-skills repo), for assembling a submittable policy repo (see p4a-build-policy), or for the pre-submit self-check (see p4a-verify-requirements).
+description: Use when driving the P4A (Policies 4 Agents) MCP server's tools from an agent — discovering, deploying, and managing policies, connections, workspaces, and ideas, and submitting or resubmitting a policy (submit_policy always creates a new submission, so check list_my_submissions first). Covers which api:read / api:write scope gates which tools, how to chain the read tools into a deploy, defaulting deployments to the personal workspace, and what to gate for human approval — confirming inputs before any submit/deploy, and the destructive-tool confirmation flow (deploy_policy, delete_deployment, delete_failed_deployments, delete_connection, remove_workspace_member) including the confirm:true bypass and the no-elicitation fallthrough. Assumes the server is already connected and authenticated — MCP server / client configuration is out of scope (see the P4A docs). Do NOT use for writing PDK/Rust policy code (see the omni-gateway-pdk-skills repo), for assembling a submittable policy repo (see p4a-build-policy), or for the pre-submit self-check (see p4a-verify-requirements).
 ---
 
 # P4A MCP Usage
@@ -100,6 +100,37 @@ version, you have three ways forward:
 
 Always check `deduped` in the result before trusting a poll: `deduped: true` on
 a retry means nothing rebuilt.
+
+## Submit and resubmit a policy — check first, never duplicate
+
+`submit_policy` **always creates a new submission**. It has no field that names an
+existing submission and never updates one, and the MCP server has no resubmit
+tool. Calling it again for a repository that is already in the review queue
+creates a second, separate entry for the same policy.
+
+Before calling `submit_policy` for a repository:
+
+1. Call `list_my_submissions` (`api:read`) and look for entries whose
+   `source_url` matches the repository (for split policies, also match
+   `implementation_source_url`). When one repository hosts several policies,
+   compare the policy path as well, not just the repository URL.
+2. Act on the status of any match:
+   - **`submitted`, `under_review`, or `published`:** do not submit again. Tell
+     the human which submission already exists and ask what to do next.
+   - **`needs_improvement`:** this is a revision, not a new submission. Do not
+     call `submit_policy`. The human revises it in the portal: opening the
+     submission reopens the submit wizard prefilled, and submitting from there
+     resubmits the same entry. For an API client the equivalent is
+     `PATCH /api/submissions/{id}` with `resubmit: true` (`api:write`); use it
+     only when the human asks for the API route.
+   - **`rejected`, or no match:** proceed to the restate-and-confirm step below,
+     then call `submit_policy`.
+3. Never delete, withdraw, or overwrite a submission from this skill. If a
+   duplicate already exists, ask the human to remove the superseded entry in the
+   portal.
+
+After a resubmit, read the new run with `get_submission_checks` on the same
+submission id. A fresh run appears there only if the resubmit was accepted.
 
 ## What to gate for human approval
 
