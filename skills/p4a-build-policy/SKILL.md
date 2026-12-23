@@ -1,6 +1,6 @@
 ---
 name: p4a-build-policy
-description: "Use when assembling a GitHub-hosted policy repository so the P4A (Policies 4 Agents) platform can accept it as a submission. Covers the two accepted layouts — the unified model (one root with Makefile, Cargo.toml, src/lib.rs) and the split model (a definition root with gcl.yaml + exchange.json + Makefile and a separate implementation root with Cargo.toml + Makefile + src/lib.rs) — the pdk dependency floor (version >= 1.8, including Cargo workspace inheritance via pdk = { workspace = true }), the public-repo requirement, subPath addressing for policies nested in a monorepo, optional files (definition/gcl.yaml, icon.png/icon.svg), the catalog metadata (name, description, category) a submission carries, and the split-model implementation Makefile build contract (table-form definition_asset_id, cargo-anypoint >= 1.8, GAV-fetch build flow) that the deploy pipeline requires, and the no-secrets fresh-clone `make build` the automated tier1.build check runs after submit. Explains the two-phase gate — the submit-time shape/PDK check vs the build pipeline that compiles and publishes. Do NOT use for writing the policy's Rust logic (see the omni-gateway-pdk-skills repo), for driving the MCP submit_policy tool (see p4a-mcp-usage), or for the pre-submit self-check (see p4a-verify-requirements)."
+description: "Use when assembling a GitHub-hosted policy repository so the P4A (Policies 4 Agents) platform can accept it as a submission. Covers the two accepted layouts — the unified model (one root with Makefile, Cargo.toml, src/lib.rs) and the split model (a definition root with gcl.yaml + exchange.json + Makefile and a separate implementation root with Cargo.toml + Makefile + src/lib.rs) — the pdk dependency floor (version >= 1.8, including Cargo workspace inheritance via pdk = { workspace = true }), the public-repo requirement, subPath addressing for policies nested in a monorepo, optional files (definition/gcl.yaml, icon.png/icon.svg), the catalog metadata (name, description, category) a submission carries, and the split-model implementation Makefile build contract (table-form definition_asset_id, cargo-anypoint >= 1.8, GAV-fetch build flow) that the deploy pipeline requires, and the no-secrets fresh-clone `make build` the automated tier1.build check runs after submit. Also covers making the integration tests pass on the Linux CI runner (tier1.docker-integration: `make test-ci`, mock backends only, `#[ignore]` for tests needing `host.docker.internal`) and using a tag, not a branch, as the source ref. Explains the two-phase gate — the submit-time shape/PDK check vs the build pipeline that compiles and publishes. Do NOT use for writing the policy's Rust logic (see the omni-gateway-pdk-skills repo), for driving the MCP submit_policy tool (see p4a-mcp-usage), or for the pre-submit self-check (see p4a-verify-requirements)."
 ---
 
 # P4A Build Policy
@@ -286,6 +286,70 @@ appears on the policy page's checks card, at `GET /api/submissions/{id}/checks`,
 and through the MCP tool `get_submission_checks`. The failure guide is at
 <https://docs.p4a.ai/docs/guides/policy-checks#tier1-build>.
 
+## Integration tests must pass on the Linux CI runner
+
+Besides `tier1.build`, P4A runs `tier1.docker-integration` ("PDK integration
+tests run against Flex") on a **Linux GitHub-hosted runner** with Docker. A
+policy whose tests pass only on a Mac fails here. What the check does and what
+it needs from the repo:
+
+- **Which command runs.** If the `Makefile` in the folder that holds the tests
+  has a `test-ci` target, the check runs `make test-ci`. Otherwise it runs
+  `cargo test` with `POLICY_REF_NAME` set. Add a `test-ci` target that builds
+  and runs `cargo test -- --nocapture --test-threads=1` without any login step
+  (`make test` often installs the policy with `anypoint-cli-v4`, which needs
+  credentials the runner does not have). The runner stages the built
+  `<groupId>/<assetId>/<version>/` tree into `policies_config/` before the tests
+  run, so a `test-ci` that copies only the top-level `gcl.yaml`/`exchange.json`
+  is fine.
+- **Only the `pdk-test` composite is reachable.** The gateway container can
+  reach the services the test declares (the `HttpMock` backend, reached by its
+  hostname such as `backend`). It **cannot** reach a container you start on the
+  host. `host.docker.internal` resolves on Docker Desktop (Mac/Windows) but not
+  on the Linux runner, and `pdk-test` creates the gateway container, so you
+  cannot add an `--add-host` entry. A test that starts a real database on the
+  host (Qdrant, Pinecone Local, Redis, Postgres, ...) and points the policy at
+  `host.docker.internal` fails on the runner, usually as a fail-open bypass that
+  looks like a missing cache hit or a missing header, not as a connection error.
+- **So: mock the dependency in CI, keep the real one local.** Put every test
+  the check must run on the `HttpMock` backend and assert on the mock's hit
+  counts. Mark tests that need a real host service `#[ignore = "needs ...; run
+  locally with -- --ignored"]` so the check skips them, and say in the README how
+  to run them (`cargo test --test <name> -- --ignored --nocapture
+  --test-threads=1`, with `POLICY_REF_NAME` set the way the `Makefile` sets it).
+- **Fixtures must match the wire shape.** A test that seeds a cached or stored
+  payload by hand must serialize it exactly as the policy does. A byte array
+  where the policy's serde helper expects a base64 string makes the hit path
+  return a 500 even though every mock-backed miss test passes.
+- **Reproduce it before you submit.** Delete any local `policies_config/` and
+  `target/` first (they are gitignored, so a stale copy hides a missing-file
+  problem), run `make test-ci` (or `cargo test` with `POLICY_REF_NAME` set), and
+  keep the real-service containers **stopped** so nothing on the host can answer.
+  Use the Rust toolchain your PDK release requires (PDK 1.11 needs rustc 1.97).
+
+## Pin a tag as the source ref, not a branch
+
+`tier0.source-ref-tag` warns when the policy's source ref is a branch such as
+`main`, because a branch can move after review and change the approved code
+without a new review. Tag the commit you want reviewed (for example `v1.1.0`,
+matching the version in `Cargo.toml` and `exchange.json`), push the tag, and
+use it as the source ref. For a repo that hosts several policies at one
+version, one tag covers all of them. Create the tag only after the last
+commit that makes the checks pass, since a later commit is not under the tag.
+
+## Warnings you can leave
+
+These come up in a healthy repo and need no change to pass:
+
+- `tier0.workspace-path-deps`: a Cargo workspace whose policy crates depend on a
+  sibling crate by path (a shared `*-core` crate). The build pulls it from the
+  cloned subtree. It stays a warning.
+- `tier1.deny-advisories` as a warning: unmaintained or yanked dependencies.
+  An actual vulnerability fails the check; clear it with `cargo update -p <crate>`
+  where a fixed version exists. If it comes only through the PDK's own
+  dependencies and no fix is released, tell the reviewer, because reviewed
+  per-advisory ignores exist.
+
 ## Recommended: a how-to doc in the repo
 
 Write a consumer-facing how-to in the repo (e.g. `how-to.md`, or a `## Usage`
@@ -326,7 +390,7 @@ approved Policy Idea it delivers.
 Derived from the public P4A documentation:
 
 - <https://docs.p4a.ai/docs/guides/submitting-a-policy> — required files, unified vs split, `pdk` ≥ 1.8, workspace inheritance, public-repo requirement, categories.
-- <https://docs.p4a.ai/docs/guides/policy-checks> — the automated `tier1.build` check: `make build` on the submitted commit with no secrets, results, how to fix a failing build.
+- <https://docs.p4a.ai/docs/guides/policy-checks> — the automated checks (`tier1.build`, `tier1.docker-integration`, `tier0.source-ref-tag`, `tier1.deny-advisories`): what each runs, results, how to fix a failing one.
 - <https://docs.mulesoft.com/pdk/latest/> — the PDK / GCL `PolicyDefinition` schema: config property `description` and the `security:sensitive` characteristic.
 
-_Snapshot: 2026-12-12 (added the no-secrets fresh-clone build requirement; earlier: split-model Makefile build-contract findings from a policy migration)._
+_Snapshot: 2026-12-23 (added the Linux-runner integration-test rules, tag-as-source-ref and accepted warnings from the ai-semantic-cache check runs; earlier: the no-secrets fresh-clone build requirement; earlier: split-model Makefile build-contract findings from a policy migration)._
